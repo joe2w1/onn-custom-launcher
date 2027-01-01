@@ -10,6 +10,9 @@ import com.joe2w1.onnlauncher.config.DefaultFavorites
 import com.joe2w1.onnlauncher.data.AppSource
 import com.joe2w1.onnlauncher.data.LauncherConfig
 import com.joe2w1.onnlauncher.data.LauncherPrefs
+import com.joe2w1.onnlauncher.vpn.NoOpVpnController
+import com.joe2w1.onnlauncher.vpn.VpnController
+import com.joe2w1.onnlauncher.vpn.VpnState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,6 +22,7 @@ import kotlinx.coroutines.launch
 class HomeViewModel(
     appSource: AppSource,
     private val prefs: LauncherPrefs,
+    private val vpn: VpnController = NoOpVpnController,
     private val defaultFavorites: List<String> = DefaultFavorites.packages,
     private val placeholderLabels: Map<String, String> = DefaultFavorites.placeholderLabels,
 ) : ViewModel() {
@@ -27,6 +31,8 @@ class HomeViewModel(
         combine(appSource.apps, prefs.config) { apps, config ->
             buildHomeState(apps, config.seedIfNeeded(defaultFavorites), placeholderLabels)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    val vpnState: StateFlow<VpnState> = vpn.state
 
     init {
         // Persist seeding once so a later unpin of a default favorite sticks.
@@ -40,6 +46,10 @@ class HomeViewModel(
     fun hide(pkg: String) = edit { it.hide(pkg) }
     fun unhide(pkg: String) = edit { it.unhide(pkg) }
 
+    fun toggleVpn() {
+        viewModelScope.launch { vpn.toggle() }
+    }
+
     private fun edit(transform: (LauncherConfig) -> LauncherConfig) {
         viewModelScope.launch { prefs.update { transform(it.seedIfNeeded(defaultFavorites)) } }
     }
@@ -48,7 +58,7 @@ class HomeViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as LauncherApplication).container
-                HomeViewModel(container.appSource, container.launcherPrefs)
+                HomeViewModel(container.appSource, container.launcherPrefs, container.vpnController)
             }
         }
     }

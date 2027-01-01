@@ -5,6 +5,9 @@ import com.joe2w1.onnlauncher.data.AppInfo
 import com.joe2w1.onnlauncher.data.AppSource
 import com.joe2w1.onnlauncher.data.LauncherConfig
 import com.joe2w1.onnlauncher.data.LauncherPrefs
+import com.joe2w1.onnlauncher.vpn.VpnController
+import com.joe2w1.onnlauncher.vpn.VpnState
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -97,5 +100,32 @@ class HomeViewModelTest {
 
         apps.state.value = apps.state.value + app("a", "alpha")
         assertEquals(listOf("alpha", "Beta", "zeta"), vm.uiState.value.allApps.map { it.label })
+    }
+
+    private class FakeVpn : VpnController {
+        override val state = MutableStateFlow<VpnState>(VpnState.Disconnected)
+        var toggles = 0
+        override suspend fun toggle() {
+            toggles++
+            state.value = if (state.value is VpnState.Connected) VpnState.Disconnected else VpnState.Connected("US-East")
+        }
+    }
+
+    @Test fun `vpn state defaults to unavailable with the no-op controller`() = runTest(dispatcher) {
+        val vm = HomeViewModel(FakeApps(emptyList()), FakePrefs())
+        assertEquals(VpnState.Unavailable, vm.vpnState.value)
+    }
+
+    @Test fun `vpn toggle is delegated to the controller and state flows through`() = runTest(dispatcher) {
+        val vpn = FakeVpn()
+        val vm = HomeViewModel(FakeApps(emptyList()), FakePrefs(), vpn)
+        val states: StateFlow<VpnState> = vm.vpnState
+
+        vm.toggleVpn()
+        assertEquals(1, vpn.toggles)
+        assertEquals(VpnState.Connected("US-East"), states.value)
+
+        vm.toggleVpn()
+        assertEquals(VpnState.Disconnected, states.value)
     }
 }
