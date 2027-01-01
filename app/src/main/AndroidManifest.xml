@@ -18,6 +18,7 @@
     </queries>
 
     <application
+        android:name=".LauncherApplication"
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
