@@ -24,6 +24,7 @@ import com.joe2w1.onnlauncher.data.AppInfo
 import com.joe2w1.onnlauncher.ui.manage.ManageAppsScreen
 import com.joe2w1.onnlauncher.ui.requestFocusSafely
 import com.joe2w1.onnlauncher.ui.theme.LauncherColors
+import com.joe2w1.onnlauncher.vpn.VpnState
 
 /** What the long-press / Menu dialog is acting on. */
 private data class ActionTarget(
@@ -52,10 +53,12 @@ private sealed interface PendingFocus {
 @Composable
 fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val vpnState by viewModel.vpnState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var actionTarget by remember { mutableStateOf<ActionTarget?>(null) }
     var showSettingsMenu by remember { mutableStateOf(false) }
+    var showVpnInfo by remember { mutableStateOf(false) }
     var showManageApps by rememberSaveable { mutableStateOf(false) }
     var pendingFocus by remember { mutableStateOf<PendingFocus?>(null) }
 
@@ -75,6 +78,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
         if (homePressCount > 0) {
             actionTarget = null
             showSettingsMenu = false
+            showVpnInfo = false
             showManageApps = false
             pendingFocus = PendingFocus.Home
         }
@@ -121,6 +125,14 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
         TopBar(
             onWifiClick = { SystemActions.openWifiSettings(context) },
             onSettingsClick = { showSettingsMenu = true },
+            statusActions = {
+                VpnChip(
+                    state = vpnState,
+                    onClick = {
+                        if (vpnState == VpnState.Unavailable) showVpnInfo = true else viewModel.toggleVpn()
+                    },
+                )
+            },
         )
         AppGrid(
             state = state,
@@ -154,6 +166,15 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
             title = target.label,
             actions = appActions(context, target, viewModel) { pendingFocus = it },
             onDismiss = { actionTarget = null },
+        )
+    }
+
+    if (showVpnInfo) {
+        ActionsDialog(
+            title = context.getString(R.string.vpn_coming_soon_title),
+            subtitle = context.getString(R.string.vpn_coming_soon_body),
+            actions = listOf(DialogAction(context.getString(R.string.action_ok)) {}),
+            onDismiss = { showVpnInfo = false },
         )
     }
 
