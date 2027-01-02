@@ -2,16 +2,17 @@
 
 A minimal, ad-free home screen launcher for the **Onn 4K Google TV** box (and other Android TV / Google TV devices), built with Kotlin and Jetpack Compose for TV.
 
-> **Status:** working debug build, tested on a Google TV emulator (`tv_1080p`, Android 14). Not yet verified on physical Onn hardware.
+> **Status:** working debug build, tested on an **onn 4K Pro** (Google TV, Android 14) and a Google TV emulator.
 
 ## Features
 
-- Registers as a `HOME` + `LEANBACK_LAUNCHER` activity so it can replace the stock launcher
+- Takes over the remote's **Home** button on Google TV through a small, opt-in accessibility service (hold **Home** still opens the Google TV panel)
+- Also registers as a `HOME` + `LEANBACK_LAUNCHER` activity, for Android TV devices that let you pick a default home app
 - Dark 10-foot UI, navigable entirely with the D-pad / remote (no touch-only controls)
 - **Favorites** row with **EchoStreamTV** pinned first by default (a dimmed placeholder shows if it isn't installed)
 - **All apps** grid of every installed TV app, updated live as apps are installed or removed
 - Long-press **OK** or press **Menu** on any app: Open, Pin/Unpin, Move left/right, Hide, App info
-- Settings → **Manage hidden apps** to bring hidden apps back
+- Settings → **Manage hidden apps** to bring hidden apps back; Settings → **Home button** shows whether the Home takeover is on
 - Minimal top bar: clock, **VPN status chip** (placeholder for a future built-in VPN), Wi-Fi and Settings shortcuts
 
 ## Requirements
@@ -68,49 +69,72 @@ Check it launches before making it the default:
 adb shell am start -n com.joe2w1.onnlauncher/.MainActivity
 ```
 
-### 4. Make it the default home screen
+### 4. Make the Home button open the launcher
 
-Google TV sends the **Home** button to its own launcher (`com.google.android.apps.tv.launcherx`) even after another app becomes the default. You also have to **disable** the stock launcher. That's reversible, and no data is deleted.
+On Google TV, a third-party app **can't reliably become the system home screen**:
+- setting it as the default (`cmd package set-home-activity`) is accepted but ignored;
+- disabling the stock launcher (`launcherx`) makes things worse on real hardware. On an onn 4K Pro, Google's setup app jumps in with a recovery screen that relaunches itself in a loop, leaving the remote unresponsive. **Don't disable `launcherx`.**
 
-```sh
-adb shell cmd package set-home-activity com.joe2w1.onnlauncher/.MainActivity
-adb shell pm disable-user --user 0 com.google.android.apps.tv.launcherx
-```
+Instead, the launcher includes an accessibility service, **Onn Launcher Home button**, that catches the remote's **Home** press and opens the launcher. Nothing in Google TV is disabled or changed.
 
-Verify, then press **Home** on the remote:
+| Press | Result |
+|---|---|
+| **Home** | Opens Onn Launcher (and jumps back to the top if it's already open) |
+| Hold **Home** | Opens the Google TV panel (Wi-Fi, Bluetooth, all settings), the same as stock |
+| Any other button | Passed through untouched |
 
-```sh
-adb shell cmd role get-role-holders android.app.role.HOME
-# expected: com.joe2w1.onnlauncher
-```
+After a reboot, Google TV's home screen shows first and Onn Launcher opens on its own a moment later, once Android starts the service.
 
-> **Before you disable the stock launcher:**
-> - **Keep adb access working** (leave debugging on and note the IP). If the custom launcher ever misbehaves, adb is how you get the stock one back (step 5).
-> - Anything built into the stock Google TV home screen (for example its recommendations) isn't available while it's disabled, and some system shortcuts that open it may do nothing. Test the things you rely on, and revert (step 5) if something you need breaks.
-> - A system update may re-enable the stock launcher. If Home starts opening Google TV again, re-run the `pm disable-user` command.
+**What the service can access:** Android passes an accessibility service that filters keys every remote button press. This one only acts on **Home**, doesn't log or store key presses, and has no network access. It also can't read screen content (`canRetrieveWindowContent="false"`). See `homekey/HomeKeyService.kt`.
 
-### 5. Revert to the stock Google TV launcher
+First check that no other accessibility services are on:
 
 ```sh
-adb shell pm enable com.google.android.apps.tv.launcherx
-adb shell cmd role add-role-holder android.app.role.HOME com.google.android.apps.tv.launcherx 0
-adb shell cmd role get-role-holders android.app.role.HOME
-# expected: com.google.android.apps.tv.launcherx
+adb shell settings get secure enabled_accessibility_services
+# expected: null  (if it prints something else, see "Other accessibility services" below)
 ```
 
-Press **Home**, and the stock Google TV home screen comes back. To remove the custom launcher completely, **revert first**, then:
+Turn the service on:
+
+```sh
+adb shell settings put secure enabled_accessibility_services com.joe2w1.onnlauncher/com.joe2w1.onnlauncher.homekey.HomeKeyService
+adb shell settings put secure accessibility_enabled 1
+```
+
+Press **Home** on the remote; Onn Launcher opens. In the launcher, **Settings → Home button** shows **On**.
+
+> **Without adb:** on the box, go to **Settings → System → Accessibility**, scroll to the **Services** section at the bottom, and switch on **Onn Launcher Home button**. For sideloaded apps, Android may block this with a "restricted setting" message; the adb commands above always work.
+>
+> **Other accessibility services:** if the first command printed a list, keep it and add ours to the end with a `:`, for example
+> `adb shell settings put secure enabled_accessibility_services com.example/.SomeService:com.joe2w1.onnlauncher/com.joe2w1.onnlauncher.homekey.HomeKeyService`.
+> Note down the original list; you'll need it to revert.
+
+### 5. Revert to stock Google TV behavior
+
+Turn the service off (if it was the only accessibility service):
+
+```sh
+adb shell settings delete secure enabled_accessibility_services
+adb shell settings put secure accessibility_enabled 0
+```
+
+If other services were on before step 4, put back the original list instead: `adb shell settings put secure enabled_accessibility_services <original list>`. Alternatively, switch it off under **Settings → System → Accessibility**.
+
+**Home** opens the stock Google TV home screen again. Onn Launcher stays installed and can still be opened from the apps list. To remove it completely:
 
 ```sh
 adb uninstall com.joe2w1.onnlauncher
 ```
 
-> ⚠️ Don't uninstall the custom launcher while the stock launcher is still disabled. The box would be left with no home screen (adb still works, so run step 5 to recover).
+Uninstalling also removes the service, so Home goes back to stock automatically.
 
 ### Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Home still opens Google TV | Step 4's `pm disable-user` didn't run or was undone by an update. Re-run it. |
+| Home still opens Google TV | Check **Settings → Home button** in the launcher. If it says **Off**, re-run step 4. Android turns accessibility services off if the app crashes repeatedly or is reinstalled with a different signing key. |
+| Remote stops responding; a blank Google setup screen keeps reappearing | The stock launcher was disabled (the old version of these instructions said to do that). Re-enable it: `adb shell pm enable com.google.android.apps.tv.launcherx`, then `adb shell cmd role add-role-holder android.app.role.HOME com.google.android.apps.tv.launcherx 0`. |
+| Testing with `adb shell input keyevent KEYCODE_HOME` opens Google TV | Expected: keys injected with `input keyevent` skip accessibility services. Use the real remote. |
 | `adb: no devices/emulators found` | Re-run `adb connect <ip>:5555`. Check the box and PC are on the same network and debugging is still on. |
 | `more than one device/emulator` | Add `-s <ip>:5555` after `adb`, or set `ANDROID_SERIAL=<ip>:5555`. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | An older copy was signed with a different key: `adb uninstall <package>` (clears its data) and install again. |
@@ -146,6 +170,7 @@ app/src/main/java/com/joe2w1/onnlauncher/
 ├── MainActivity.kt, LauncherApplication.kt, AppContainer.kt
 ├── config/DefaultFavorites.kt      # EchoStreamTV pinned by default
 ├── data/                           # installed-app query, favorites/hidden config, DataStore
+├── homekey/                        # Home-button accessibility service, decision logic, status check
 ├── ui/home/                        # HomeScreen, TopBar, VpnChip, FavoritesRow, AppGrid, AppCard, dialogs
 ├── ui/manage/ManageAppsScreen.kt   # restore hidden apps
 ├── ui/theme/                       # colors, typography, icons, overscan insets

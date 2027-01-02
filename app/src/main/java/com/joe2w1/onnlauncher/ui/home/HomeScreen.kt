@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.joe2w1.onnlauncher.R
 import com.joe2w1.onnlauncher.data.AppInfo
+import com.joe2w1.onnlauncher.homekey.HomeKeyStatus
 import com.joe2w1.onnlauncher.ui.manage.ManageAppsScreen
 import com.joe2w1.onnlauncher.ui.requestFocusSafely
 import com.joe2w1.onnlauncher.ui.theme.LauncherColors
@@ -59,6 +60,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
     var actionTarget by remember { mutableStateOf<ActionTarget?>(null) }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var showVpnInfo by remember { mutableStateOf(false) }
+    var showHomeButtonInfo by remember { mutableStateOf(false) }
     var showManageApps by rememberSaveable { mutableStateOf(false) }
     var pendingFocus by remember { mutableStateOf<PendingFocus?>(null) }
 
@@ -79,6 +81,7 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
             actionTarget = null
             showSettingsMenu = false
             showVpnInfo = false
+            showHomeButtonInfo = false
             showManageApps = false
             pendingFocus = PendingFocus.Home
         }
@@ -179,15 +182,35 @@ fun HomeScreen(viewModel: HomeViewModel, homePressCount: Int = 0) {
     }
 
     if (showSettingsMenu) {
+        // Re-read each time the menu opens; the user may have just changed it in Android settings.
+        val homeButtonOn = remember { HomeKeyStatus.isEnabled(context) }
         ActionsDialog(
             title = context.getString(R.string.settings_menu_title),
             actions = listOf(
                 DialogAction(context.getString(R.string.action_manage_hidden)) { showManageApps = true },
+                DialogAction(
+                    context.getString(if (homeButtonOn) R.string.action_home_button_on else R.string.action_home_button_off),
+                ) { showHomeButtonInfo = true },
                 DialogAction(context.getString(R.string.action_system_settings)) {
                     SystemActions.openSystemSettings(context)
                 },
             ),
             onDismiss = { showSettingsMenu = false },
+        )
+    }
+
+    if (showHomeButtonInfo) {
+        val homeButtonOn = remember { HomeKeyStatus.isEnabled(context) }
+        ActionsDialog(
+            title = context.getString(R.string.home_button_title),
+            subtitle = context.getString(if (homeButtonOn) R.string.home_button_on_body else R.string.home_button_off_body),
+            actions = listOf(
+                DialogAction(context.getString(R.string.action_open_accessibility)) {
+                    SystemActions.openAccessibilitySettings(context)
+                },
+                DialogAction(context.getString(R.string.action_ok)) {},
+            ),
+            onDismiss = { showHomeButtonInfo = false },
         )
     }
 }
