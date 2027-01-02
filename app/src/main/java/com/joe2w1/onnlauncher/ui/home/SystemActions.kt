@@ -30,6 +30,9 @@ object SystemActions {
 
     fun openSystemSettings(context: Context) = start(context, Intent(Settings.ACTION_SETTINGS))
 
+    fun openAccessibilitySettings(context: Context) =
+        start(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), fallback = Intent(Settings.ACTION_SETTINGS))
+
     fun toast(context: Context, message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
     private fun start(context: Context, intent: Intent, fallback: Intent? = null) {
