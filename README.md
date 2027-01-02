@@ -29,6 +29,24 @@ gradlew.bat assembleDebug      # Windows cmd / PowerShell
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`
 
+## EchoStreamTV companion APK (optional)
+
+EchoStreamTV is pinned as a default favorite. These **opt-in** Gradle tasks download its latest Android release and install it next to the launcher. They are never part of `assembleDebug`, so normal builds work offline and without access to the private EchoStreamTV repo.
+
+Prerequisite: the [GitHub CLI](https://cli.github.com/), logged in (`gh auth login`) with access to the EchoStreamTV repo.
+
+```sh
+./gradlew fetchEchoStreamTV      # download latest *-android.apk into companion/ (git-ignored)
+./gradlew installEchoStreamTV    # adb-install the APK already in companion/
+./gradlew installAllDebug        # fetch + install EchoStreamTV, then install the launcher
+```
+
+- Pick a specific release: `-Pechostream.tag=v1.7.1` (default: latest)
+- Use a different repo: `-Pechostream.repo=owner/name`
+- Several devices connected? Set `ANDROID_SERIAL=<ip>:5555` first.
+- The fetch checks that the APK's package is `com.echostream.tv` and deletes it otherwise.
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` means the installed copy was signed with a different key; `adb uninstall com.echostream.tv` (clears its data) and retry.
+
 ## Install & set as default launcher
 
 _Exact `adb` commands to sideload, make this the default home app, and revert to the stock Google TV launcher will be added here._
