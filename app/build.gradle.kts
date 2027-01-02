@@ -1,9 +1,28 @@
 import java.io.ByteArrayOutputStream
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+// Release signing comes from keystore.properties in the repo root (git-ignored) or from
+// ONN_KEYSTORE_FILE / ONN_KEYSTORE_PASSWORD / ONN_KEY_ALIAS / ONN_KEY_PASSWORD, which win.
+// Without them, release builds are produced unsigned, so a fresh clone still builds.
+val releaseSigning: Map<String, String>? = run {
+    val props = Properties()
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use(props::load)
+    fun value(key: String, env: String): String? =
+        System.getenv(env)?.takeIf { it.isNotBlank() } ?: props.getProperty(key)?.takeIf { it.isNotBlank() }
+    val values = mapOf(
+        "storeFile" to value("storeFile", "ONN_KEYSTORE_FILE"),
+        "storePassword" to value("storePassword", "ONN_KEYSTORE_PASSWORD"),
+        "keyAlias" to value("keyAlias", "ONN_KEY_ALIAS"),
+        "keyPassword" to value("keyPassword", "ONN_KEY_PASSWORD"),
+    )
+    if (values.values.all { it != null }) values.mapValues { it.value!! } else null
 }
 
 android {
@@ -22,8 +41,25 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        if (releaseSigning != null) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("storeFile"))
+                storePassword = releaseSigning.getValue("storePassword")
+                keyAlias = releaseSigning.getValue("keyAlias")
+                keyPassword = releaseSigning.getValue("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Installs next to the release build instead of replacing it.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -187,8 +223,22 @@ val installEchoStreamTV = tasks.register<InstallCompanionApkTask>("installEchoSt
     mustRunAfter(fetchEchoStreamTV)
 }
 
+if (releaseSigning == null) {
+    val unsignedWarning = "Release signing isn't configured (no keystore.properties or ONN_KEYSTORE_* variables); " +
+        "the release APK will be unsigned and can't be installed. See README, \"Release signing\"."
+    tasks.matching { it.name == "assembleRelease" }.configureEach {
+        doFirst { logger.warn(unsignedWarning) }
+    }
+}
+
 tasks.register("installAllDebug") {
     group = "companion"
     description = "Fetches and installs EchoStreamTV, then installs the debug launcher."
     dependsOn(fetchEchoStreamTV, installEchoStreamTV, "installDebug")
+}
+
+tasks.register("installAllRelease") {
+    group = "companion"
+    description = "Fetches and installs EchoStreamTV, then installs the signed release launcher."
+    dependsOn(fetchEchoStreamTV, installEchoStreamTV, "installRelease")
 }

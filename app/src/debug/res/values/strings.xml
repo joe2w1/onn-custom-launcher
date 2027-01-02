@@ -1,0 +1,5 @@
+<resources>
+    <!-- Debug builds (com.joe2w1.onnlauncher.debug) are labeled so they can't be mistaken for the release app. -->
+    <string name="app_name">Onn Launcher (debug)</string>
+    <string name="home_key_service_label">Onn Launcher (debug) Home button</string>
+</resources>
